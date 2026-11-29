@@ -7,9 +7,9 @@ use std::panic::Location;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Length, Modifiers, MouseButton, MouseDownEvent,
-    Pixels, Point, Size, Style, Window, px, size,
+    AnyElement, App, AsyncWindowContext, Bounds, DispatchPhase, Element, ElementId,
+    GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, Length, Modifiers,
+    MouseButton, MouseDownEvent, Pixels, Point, Size, Style, Window, px, size,
 };
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Bool, Sel};
@@ -124,6 +124,16 @@ impl MenuEntry {
             *key = Some((equivalent.into(), modifiers));
         }
         self
+    }
+
+    /// The key `chord` names, as [`MenuCommand::key`](crate::MenuCommand::key) reads it
+    /// (`"cmd-c"`, `"cmd-shift-backspace"`), so the row shows the key a `MenuCommand` row
+    /// with the same chord shows. A chord `AppKit` can't show leaves the row without one.
+    pub fn chord(self, chord: &str) -> Self {
+        match crate::bridge::menus::chord_key(chord) {
+            Some((equivalent, modifiers)) => self.key(equivalent, modifiers),
+            None => self,
+        }
     }
 
     /// Stands in for the row above while ⌥ is held; only a row without a key equivalent can.
@@ -1189,6 +1199,68 @@ fn show_menu(
     usize::try_from(sink.ivars().picked.get()).ok()
 }
 
+/// Runs `show`, which enters AppKit's menu tracking loop, on a later turn, then `after` with
+/// what it returned. While one of this crate's menus is open it runs neither, and answers
+/// `false`.
+#[must_use]
+pub(crate) fn track_later<R: 'static>(
+    cx: &AsyncWindowContext,
+    show: impl FnOnce() -> R + 'static,
+    after: impl FnOnce(R, &mut AsyncWindowContext) + 'static,
+) -> bool {
+    if SHOWING.replace(true) {
+        return false;
+    }
+    // Deferred: entering the tracking loop under GPUI's `App` borrow panics next frame.
+    cx.spawn(async move |cx| {
+        let shown = show();
+        SHOWING.set(false);
+        after(shown, cx);
+    })
+    .detach();
+    true
+}
+
+/// `at` in `window`'s coordinates, on the view menus anchor to.
+pub(crate) fn menu_anchor(
+    at: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Retained<Container>, NSPoint) {
+    let anchor = NativeHost::get(window, cx).above();
+    (anchor, NSPoint::new(at.x.to_f64(), at.y.to_f64()))
+}
+
+/// Opens `entries` as an AppKit menu with its top-left corner at `at`, in `window`'s
+/// coordinates: how a key opens a chooser that a click opens with
+/// [`MenuOrigin::ElementTopLeft`]. `on_close` runs once the menu closes, with the chosen
+/// row's depth-first index, separators and submenu rows counted, as
+/// [`NativeContextMenu::on_select`]'s handler gets it, or `None` when it closed with no
+/// row chosen (Esc, or a click outside it). The menu opens on a later turn.
+///
+/// Answers whether it will open: `false`, and `on_close` never runs, while another of this
+/// crate's menus is open or waiting to, or when `entries` is empty, so a caller that marked
+/// something for the menu can take the mark away.
+#[must_use]
+pub fn open_menu(
+    at: Point<Pixels>,
+    entries: impl IntoIterator<Item = MenuEntry>,
+    on_close: impl FnOnce(Option<usize>, &mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let entries: Vec<MenuEntry> = entries.into_iter().collect();
+    if entries.is_empty() {
+        return false;
+    }
+    let (anchor, location) = menu_anchor(at, window, cx);
+    let show = move || show_menu(&anchor, location, None, &entries);
+    // Nothing to release when another menu is open: these entries go with the closure.
+    track_later(&window.to_async(cx), show, move |picked, cx| {
+        let _ = cx.update(|window, app| on_close(picked, window, app));
+    })
+}
+
 /// A real `NSMenu` on a GPUI-drawn region, shown on right-click or control-click.
 pub fn native_context_menu(id: impl Into<ElementId>, child: impl IntoElement) -> NativeContextMenu {
     NativeContextMenu {
@@ -1356,32 +1428,19 @@ impl Element for NativeContextMenu {
                 let anchor = anchor.clone();
                 let handler = handler.clone();
                 let closed = closed.clone();
-                SHOWING.set(true);
-                // Deferred: entering the tracking loop under GPUI's `App` borrow panics next frame.
-                async_cx
-                    .spawn(async move |cx| {
-                        let picked = show_menu(&anchor, location, click.as_deref(), &entries);
-                        SHOWING.set(false);
-                        if let Some(closed) = closed {
-                            let _ = cx.update(|window, app| closed(window, app));
-                        }
-                        if let Some(index) = picked {
-                            let _ = cx.update(|window, app| handler(&index, window, app));
-                        }
-                    })
-                    .detach();
+                let show = move || show_menu(&anchor, location, click.as_deref(), &entries);
+                let _ = track_later(&async_cx, show, move |picked, cx| {
+                    if let Some(closed) = closed {
+                        let _ = cx.update(|window, app| closed(window, app));
+                    }
+                    if let Some(index) = picked {
+                        let _ = cx.update(|window, app| handler(&index, window, app));
+                    }
+                });
             });
         }
 
         self.child.paint(window, cx);
-    }
-}
-
-impl IntoElement for NativeContextMenu {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
     }
 }
 

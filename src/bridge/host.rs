@@ -410,6 +410,11 @@ impl NativeHost {
         keys
     }
 
+    /// The flipped view over gpui's, in the window's coordinates: an anchor for a menu at a point.
+    pub(crate) fn above(&self) -> Retained<Container> {
+        self.0.borrow().above.clone()
+    }
+
     pub fn place<V: Message + AsRef<NSView> + 'static>(
         &self,
         key: u64,
@@ -777,14 +782,6 @@ macro_rules! hosted_element {
                     mask: window.content_mask().bounds,
                 };
                 self.paint(slot, window, cx);
-            }
-        }
-
-        impl gpui::IntoElement for $ty {
-            type Element = Self;
-
-            fn into_element(self) -> Self {
-                self
             }
         }
     };

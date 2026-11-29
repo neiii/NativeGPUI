@@ -1,14 +1,18 @@
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::CStr;
+use std::ops::Range;
 use std::ptr::NonNull;
 use std::rc::Rc;
 
-use crate::controls::menu::{event_mask, set_state};
+use crate::controls::menu::{event_mask, menu_anchor, set_state, track_later};
 use crate::controls::{CheckState, MenuView};
 use crate::system::wording::worded;
 use block2::RcBlock;
-use gpui::{Action, App, AsyncApp, Keystroke, Menu, MenuItem, SharedString};
+use gpui::{
+    Action, App, AsyncApp, AsyncWindowContext, Keystroke, Menu, MenuItem, Modifiers,
+    OperatingSystem, Pixels, Point, SharedString, Window,
+};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Bool, ProtocolObject, Sel};
 use objc2::{ClassType, DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
@@ -101,9 +105,14 @@ type ViewFill = dyn Fn() -> MenuView;
 
 impl MenuCommand {
     pub fn new(title: impl Into<String>, action: impl Action) -> Self {
+        Self::boxed(title, Box::new(action))
+    }
+
+    /// As `new`, for an action an app holds boxed, as one read from a table of commands.
+    pub fn boxed(title: impl Into<String>, action: Box<dyn Action>) -> Self {
         Self {
             title: title.into(),
-            action: Some(Box::new(action)),
+            action: Some(action),
             ..Self::separator()
         }
     }
@@ -219,7 +228,6 @@ const CTRL: NSEventModifierFlags = NSEventModifierFlags::Control;
 const CMD_SHIFT: NSEventModifierFlags = CMD.union(NSEventModifierFlags::Shift);
 const CMD_ALT: NSEventModifierFlags = CMD.union(NSEventModifierFlags::Option);
 const CMD_CTRL: NSEventModifierFlags = CMD.union(CTRL);
-const CTRL_SHIFT: NSEventModifierFlags = CTRL.union(NSEventModifierFlags::Shift);
 
 fn menu(mtm: MainThreadMarker, title: &str) -> Retained<NSMenu> {
     NSMenu::initWithTitle(NSMenu::alloc(mtm), &worded(title))
@@ -333,9 +341,10 @@ pub fn install_menus(cx: &mut App) {
     app_menu.add_separator();
     app_menu.add_row(&format!("Quit {name}"), sel!(terminate:), "q", CMD);
 
+    // No toolbar or window-tab rows: FAIM's windows have neither (PATCHES.md, change 7). A tab
+    // bar still learns its + button here, before `window_tabs` runs on a built window.
     let file = section(mtm, &bar, "File");
     crate::chrome::tabs::teach_new_tab(mtm);
-    file.add_row("New Tab", sel!(newWindowForTab:), "t", CMD);
     file.add_row("Close", sel!(performClose:), "w", CMD);
 
     let edit = section(mtm, &bar, "Edit");
@@ -357,17 +366,6 @@ pub fn install_menus(cx: &mut App) {
 
     // AppKit flips these titles itself; naming the current state would freeze them.
     let view = section(mtm, &bar, "View");
-    view.add_row("Show Toolbar", sel!(toggleToolbarShown:), "t", CMD_ALT);
-    view.add_row(
-        "Customize Toolbar…",
-        sel!(runToolbarCustomizationPalette:),
-        "",
-        NONE,
-    );
-    view.add_separator();
-    view.add_row("Show Tab Bar", sel!(toggleTabBar:), "t", CMD_SHIFT);
-    view.add_row("Show All Tabs", sel!(toggleTabOverview:), "\\", CMD_SHIFT);
-    view.add_separator();
     view.add_row("Show Sidebar", sel!(toggleSidebar:), "s", CMD_CTRL);
     view.add_separator();
     view.add_row("Enter Full Screen", sel!(toggleFullScreen:), "f", CMD_CTRL);
@@ -375,21 +373,6 @@ pub fn install_menus(cx: &mut App) {
     let window = section(mtm, &bar, "Window");
     window.add_row("Minimize", sel!(performMiniaturize:), "m", CMD);
     window.add_row("Zoom", sel!(performZoom:), "", NONE);
-    window.add_separator();
-    window.add_row(
-        "Show Previous Tab",
-        sel!(selectPreviousTab:),
-        "\u{19}",
-        CTRL_SHIFT,
-    );
-    window.add_row("Show Next Tab", sel!(selectNextTab:), "\t", CTRL);
-    window.add_row(
-        "Move Tab to New Window",
-        sel!(moveTabToNewWindow:),
-        "",
-        NONE,
-    );
-    window.add_row("Merge All Windows", sel!(mergeAllWindows:), "", NONE);
     window.add_separator();
     window.add_row("Bring All to Front", sel!(arrangeInFront:), "", NONE);
 
@@ -468,6 +451,45 @@ pub fn replace_about_row(action: impl Action) {
     menu.removeItem(&row);
     let command = MenuCommand::new(row.title().to_string(), action);
     add_command(mtm, &menu, at, command);
+}
+
+/// Opens `commands` as an AppKit menu with its top-left corner at `at`, in `window`'s
+/// coordinates; a chosen row dispatches its action as a menu bar row does, and the menu-bar
+/// hooks (`on_menu_enabled`, `on_menu_state`, `on_menu_title`) answer for its rows too. The
+/// menu opens on a later turn; nothing opens while another of this crate's menus is open, or
+/// when `commands` is empty.
+pub fn open_command_menu(
+    at: Point<Pixels>,
+    commands: impl IntoIterator<Item = MenuCommand>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    // A row's action reaches gpui through the sink `install_menus` sets up.
+    if SHARED.with_borrow(Option::is_none) {
+        CommandSink::install(mtm, cx);
+    }
+    let popup = NSMenu::new(mtm);
+    let first = CommandSink::registered();
+    insert_commands(mtm, &popup, 0, commands);
+    // The popup's rows are registered for this one showing; a chosen row's action is sent
+    // before the tracking loop returns, so they are released once it has.
+    let rows = first..CommandSink::registered();
+    if popup.numberOfItems() == 0 {
+        CommandSink::release(rows);
+        return;
+    }
+    let (anchor, location) = menu_anchor(at, window, cx);
+    let show = move || {
+        popup.popUpMenuPositioningItem_atLocation_inView(None, location, Some(&anchor));
+    };
+    let released = rows.clone();
+    let after = move |(), _: &mut AsyncWindowContext| CommandSink::release(released);
+    if !track_later(&window.to_async(cx), show, after) {
+        CommandSink::release(rows);
+    }
 }
 
 fn rows_into(section: MenuSection, commands: impl IntoIterator<Item = MenuCommand>, first: bool) {
@@ -753,11 +775,15 @@ fn equivalent_key(key: &str) -> Option<String> {
 }
 
 fn equivalent(chord: &str) -> Option<(String, NSEventModifierFlags)> {
-    let keystroke = Keystroke::parse(chord).ok()?;
-    Some((
-        equivalent_key(&keystroke.key)?,
-        event_mask(keystroke.modifiers),
-    ))
+    let (key, modifiers) = chord_key(chord)?;
+    Some((key, event_mask(modifiers)))
+}
+
+/// The key equivalent and modifiers a row shows for `chord`, read as [`MenuCommand::key`]
+/// reads it: `None` for a chord that doesn't parse or a key `AppKit` can't show.
+pub(crate) fn chord_key(chord: &str) -> Option<(String, Modifiers)> {
+    let keystroke = Keystroke::parse_with_os(chord, OperatingSystem::Mac).ok()?;
+    Some((equivalent_key(&keystroke.key)?, keystroke.modifiers))
 }
 
 type MenuState = dyn Fn(&dyn Action) -> Option<CheckState>;
@@ -785,6 +811,7 @@ fn command_of(item: &NSMenuItem) -> Option<(Box<dyn Action>, Option<TextCommand>
     COMMANDS.with_borrow(|commands| {
         commands
             .get(index as usize)
+            .and_then(Option::as_ref)
             .map(|(action, text)| (action.boxed_clone(), *text))
     })
 }
@@ -929,7 +956,8 @@ thread_local! {
     static ENABLED: RefCell<Option<Rc<dyn Fn(&dyn Action) -> bool>>> = const { RefCell::new(None) };
     static TITLE: RefCell<Option<Rc<dyn Fn(&dyn Action) -> Option<SharedString>>>> =
         const { RefCell::new(None) };
-    static COMMANDS: RefCell<Vec<(Box<dyn Action>, Option<TextCommand>)>> =
+    /// Indexed by a row's `representedObject`; a released popup's rows are `None`.
+    static COMMANDS: RefCell<Vec<Option<(Box<dyn Action>, Option<TextCommand>)>>> =
         const { RefCell::new(Vec::new()) };
     static STOCK_EDIT: RefCell<Vec<Retained<NSMenuItem>>> = const { RefCell::new(Vec::new()) };
     static RELAY: OnceCell<Retained<MainWindowRelay>> = const { OnceCell::new() };
@@ -944,9 +972,26 @@ impl CommandSink {
 
     fn register(action: Box<dyn Action>, text: Option<TextCommand>) -> isize {
         COMMANDS.with_borrow_mut(|commands| {
-            commands.push((action, text));
+            commands.push(Some((action, text)));
             commands.len() as isize - 1
         })
+    }
+
+    /// How many rows have been registered: the next row's index.
+    fn registered() -> usize {
+        COMMANDS.with_borrow(Vec::len)
+    }
+
+    /// Drops the actions of `rows`, a popup's, and shortens the table past any released tail.
+    fn release(rows: Range<usize>) {
+        COMMANDS.with_borrow_mut(|commands| {
+            for slot in commands.get_mut(rows).into_iter().flatten() {
+                *slot = None;
+            }
+            while commands.last().is_some_and(Option::is_none) {
+                commands.pop();
+            }
+        });
     }
 
     fn perform(&self, sender: *mut NSMenuItem) {
@@ -972,7 +1017,43 @@ impl CommandSink {
 
 #[cfg(test)]
 mod tests {
-    use super::equivalent_key;
+    use super::{COMMANDS, CommandSink, Unhandled, chord_key, equivalent_key};
+    use gpui::Action;
+
+    fn register(count: usize) -> std::ops::Range<usize> {
+        let first = CommandSink::registered();
+        for _ in 0..count {
+            CommandSink::register(Unhandled.boxed_clone(), None);
+        }
+        first..CommandSink::registered()
+    }
+
+    #[test]
+    fn a_released_popup_leaves_the_menu_bar_rows_and_takes_its_own() {
+        let bar = register(3);
+        let popup = register(2);
+        CommandSink::release(popup);
+        assert_eq!(CommandSink::registered(), bar.end);
+        assert_eq!(
+            COMMANDS.with_borrow(|rows| rows.iter().filter(|row| row.is_some()).count()),
+            3
+        );
+    }
+
+    #[test]
+    fn a_popup_released_under_later_rows_keeps_their_indices() {
+        register(1);
+        let popup = register(2);
+        let later = register(1);
+        CommandSink::release(popup.clone());
+        assert_eq!(CommandSink::registered(), later.end);
+        COMMANDS.with_borrow(|rows| {
+            assert!(rows[popup].iter().all(Option::is_none));
+            assert!(rows[later.clone()].iter().all(Option::is_some));
+        });
+        CommandSink::release(later);
+        assert_eq!(CommandSink::registered(), 1);
+    }
 
     #[test]
     fn a_named_key_is_the_character_it_types() {
@@ -981,5 +1062,25 @@ mod tests {
         assert_eq!(equivalent_key("N").as_deref(), Some("n"));
         assert_eq!(equivalent_key("/").as_deref(), Some("/"));
         assert_eq!(equivalent_key("f13"), None);
+    }
+
+    #[test]
+    fn a_chord_is_its_key_and_modifiers() {
+        let command = gpui::Modifiers::command();
+        let command_shift = gpui::Modifiers {
+            shift: true,
+            ..command
+        };
+        assert_eq!(chord_key("cmd-c"), Some(("c".into(), command)));
+        assert_eq!(
+            chord_key("cmd-shift-backspace"),
+            Some(("\u{8}".into(), command_shift))
+        );
+        assert_eq!(
+            chord_key("secondary-up"),
+            Some(("\u{f700}".into(), command))
+        );
+        assert_eq!(chord_key("cmd-f13"), None);
+        assert_eq!(chord_key(""), None);
     }
 }
