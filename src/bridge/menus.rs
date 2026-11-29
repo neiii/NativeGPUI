@@ -807,7 +807,8 @@ pub fn on_menu_title(title: impl Fn(&dyn Action) -> Option<SharedString> + 'stat
 /// pointer.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum MenuInput {
-    /// A key down: the row's key equivalent, or ↩ on a row chosen with the arrow keys.
+    /// A key: the row's key equivalent, whose key down sends the action, or ↩ on a row
+    /// chosen with the arrow keys, whose key up does.
     Key,
     /// A click, or anything else that isn't a key: VoiceOver's press, say.
     Pointer,
@@ -816,8 +817,8 @@ pub enum MenuInput {
 impl MenuInput {
     /// What picked a row whose action `AppKit` sends while `event` is its current event.
     #[must_use]
-    pub fn of(event: NSEventType) -> Self {
-        if event == NSEventType::KeyDown {
+    fn of(event: NSEventType) -> Self {
+        if matches!(event, NSEventType::KeyDown | NSEventType::KeyUp) {
             Self::Key
         } else {
             Self::Pointer
@@ -1130,15 +1131,21 @@ mod tests {
         assert_eq!(chord_key(""), None);
     }
 
+    /// A key equivalent sends its row's action on the key down, and ↩ in an open menu on
+    /// the key up; a click sends it on a mouse event (macOS 27 in a VM sends it on the
+    /// left mouse down).
     #[test]
-    fn a_key_down_picks_a_row_as_a_key_and_a_mouse_up_as_the_pointer() {
-        assert_eq!(MenuInput::of(NSEventType::KeyDown), MenuInput::Key);
-        for up in [
+    fn a_key_picks_a_row_as_a_key_and_a_click_as_the_pointer() {
+        for key in [NSEventType::KeyDown, NSEventType::KeyUp] {
+            assert_eq!(MenuInput::of(key), MenuInput::Key, "{key:?}");
+        }
+        for click in [
+            NSEventType::LeftMouseDown,
             NSEventType::LeftMouseUp,
             NSEventType::RightMouseUp,
             NSEventType::OtherMouseUp,
         ] {
-            assert_eq!(MenuInput::of(up), MenuInput::Pointer, "{up:?}");
+            assert_eq!(MenuInput::of(click), MenuInput::Pointer, "{click:?}");
         }
     }
 }

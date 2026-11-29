@@ -82,8 +82,8 @@ below, and nothing else. FAIM pins it by `rev`.
 13. **`on_menu_command(run)` and `MenuInput`.** A row's action goes to `run` with what
    picked the row, in place of `App::dispatch_action`, which can't say: `CommandSink`
    reads `NSApp.currentEvent`'s type while `AppKit` sends the row's action, before it
-   spawns the dispatch. A key down is `MenuInput::Key`, from the row's key equivalent or ↩
-   in an open menu, and anything else is `MenuInput::Pointer`. FAIM's window moves a
+   spawns the dispatch. A key down, from the row's key equivalent, or a key up, from ↩ in
+   an open menu, is `MenuInput::Key`, and anything else is `MenuInput::Pointer`. FAIM's window moves a
    change a click makes and lands one a key makes (neiii/faim-http#705), and a click in
    the menu bar never reaches the window, so gpui's last input there can't tell them
    apart (neiii/faim-http#847). With no `run` set, a row dispatches as before.
@@ -102,7 +102,7 @@ macOS 27 VM: the `menu_bar` probe (its `fire` rows stay BLOCKED unbundled), the
 `label_fitting` probe, and `menu_from_key` with `NG_DRIVE=1`, which checks change 9's
 `on_close` too. Change 12 is checked by `cargo test --lib`'s
 `a_chord_is_its_key_and_modifiers`, and change 13's reading of an event by
-`a_key_down_picks_a_row_as_a_key_and_a_mouse_up_as_the_pointer`; FAIM checks a menu-bar
+`a_key_picks_a_row_as_a_key_and_a_click_as_the_pointer`; FAIM checks a menu-bar
 click and key equivalent live in its macOS VM. Two `cargo test --lib`
 tests, `the_folder_icon_is_blue` and `the_installer_package_icon_is_orange`, fail on
 macOS 27 before these changes too.
