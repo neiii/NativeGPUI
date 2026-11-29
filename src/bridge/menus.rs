@@ -17,8 +17,8 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Bool, ProtocolObject, Sel};
 use objc2::{ClassType, DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSEvent, NSEventModifierFlags, NSEventTrackingRunLoopMode, NSImageView, NSMenu,
-    NSMenuDelegate, NSMenuItem, NSResponder, NSText, NSWindow,
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventTrackingRunLoopMode, NSEventType,
+    NSImageView, NSMenu, NSMenuDelegate, NSMenuItem, NSResponder, NSText, NSWindow,
 };
 use objc2_foundation::{
     MainThreadMarker, NSBundle, NSNumber, NSObject, NSObjectProtocol, NSProcessInfo, NSRunLoop,
@@ -803,6 +803,43 @@ pub fn on_menu_title(title: impl Fn(&dyn Action) -> Option<SharedString> + 'stat
     TITLE.set(Some(Rc::new(title)));
 }
 
+/// What picked a menu row: its key equivalent, or the keyboard in an open menu, or the
+/// pointer.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum MenuInput {
+    /// A key down: the row's key equivalent, or ↩ on a row chosen with the arrow keys.
+    Key,
+    /// A click, or anything else that isn't a key: VoiceOver's press, say.
+    Pointer,
+}
+
+impl MenuInput {
+    /// What picked a row whose action `AppKit` sends while `event` is its current event.
+    #[must_use]
+    pub fn of(event: NSEventType) -> Self {
+        if event == NSEventType::KeyDown {
+            Self::Key
+        } else {
+            Self::Pointer
+        }
+    }
+
+    /// What picked the row whose action `AppKit` is sending now; no current event is the
+    /// pointer's.
+    fn now(mtm: MainThreadMarker) -> Self {
+        NSApplication::sharedApplication(mtm)
+            .currentEvent()
+            .map_or(Self::Pointer, |event| Self::of(event.r#type()))
+    }
+}
+
+/// Rows' actions, from the menu bar and from `open_command_menu`'s menus, go to `run` with
+/// what picked the row, in place of `App::dispatch_action`, which can't say. A row editing
+/// native text still goes up `AppKit`'s responder chain.
+pub fn on_menu_command(run: impl Fn(Box<dyn Action>, MenuInput, &mut App) + 'static) {
+    RUN.set(Some(Rc::new(run)));
+}
+
 fn command_of(item: &NSMenuItem) -> Option<(Box<dyn Action>, Option<TextCommand>)> {
     let index = item
         .representedObject()
@@ -956,6 +993,8 @@ thread_local! {
     static ENABLED: RefCell<Option<Rc<dyn Fn(&dyn Action) -> bool>>> = const { RefCell::new(None) };
     static TITLE: RefCell<Option<Rc<dyn Fn(&dyn Action) -> Option<SharedString>>>> =
         const { RefCell::new(None) };
+    static RUN: RefCell<Option<Rc<dyn Fn(Box<dyn Action>, MenuInput, &mut App)>>> =
+        const { RefCell::new(None) };
     /// Indexed by a row's `representedObject`; a released popup's rows are `None`.
     static COMMANDS: RefCell<Vec<Option<(Box<dyn Action>, Option<TextCommand>)>>> =
         const { RefCell::new(Vec::new()) };
@@ -1006,10 +1045,16 @@ impl CommandSink {
             unsafe { app.sendAction_to_from(text.selector(), None, Some(item)) };
             return;
         }
+        // `AppKit`'s current event is the one that picked the row only while it sends the
+        // row's action, so it is read here, before the spawn.
+        let input = MenuInput::now(MainThreadMarker::from(self));
         self.ivars()
             .cx
             .spawn(async move |cx: &mut AsyncApp| {
-                cx.update(|cx| cx.dispatch_action(&*action));
+                cx.update(|cx| match RUN.with_borrow(Option::clone) {
+                    Some(run) => run(action, input, cx),
+                    None => cx.dispatch_action(&*action),
+                });
             })
             .detach();
     }
@@ -1017,8 +1062,9 @@ impl CommandSink {
 
 #[cfg(test)]
 mod tests {
-    use super::{COMMANDS, CommandSink, Unhandled, chord_key, equivalent_key};
+    use super::{COMMANDS, CommandSink, MenuInput, Unhandled, chord_key, equivalent_key};
     use gpui::Action;
+    use objc2_app_kit::NSEventType;
 
     fn register(count: usize) -> std::ops::Range<usize> {
         let first = CommandSink::registered();
@@ -1082,5 +1128,17 @@ mod tests {
         );
         assert_eq!(chord_key("cmd-f13"), None);
         assert_eq!(chord_key(""), None);
+    }
+
+    #[test]
+    fn a_key_down_picks_a_row_as_a_key_and_a_mouse_up_as_the_pointer() {
+        assert_eq!(MenuInput::of(NSEventType::KeyDown), MenuInput::Key);
+        for up in [
+            NSEventType::LeftMouseUp,
+            NSEventType::RightMouseUp,
+            NSEventType::OtherMouseUp,
+        ] {
+            assert_eq!(MenuInput::of(up), MenuInput::Pointer, "{up:?}");
+        }
     }
 }
