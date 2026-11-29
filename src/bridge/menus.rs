@@ -810,7 +810,7 @@ pub enum MenuInput {
     /// A key: the row's key equivalent, whose key down sends the action, or ↩ on a row
     /// chosen with the arrow keys, whose key up does.
     Key,
-    /// A click, or anything else that isn't a key: VoiceOver's press, say.
+    /// A click, or any other event that isn't a key.
     Pointer,
 }
 
@@ -826,7 +826,8 @@ impl MenuInput {
     }
 
     /// What picked the row whose action `AppKit` is sending now; no current event is the
-    /// pointer's.
+    /// pointer's. `AppKit`'s current event is the last it took from its queue, so a row
+    /// picked with no event of its own, as VoiceOver picks one, reads the event before.
     fn now(mtm: MainThreadMarker) -> Self {
         NSApplication::sharedApplication(mtm)
             .currentEvent()
