@@ -7,17 +7,21 @@ use gpui::{
     AnyElement, App, Bounds, Display, Element, ElementId, GlobalElementId, Hsla,
     InspectorElementId, IntoElement, LayoutId, Pixels, Rgba, Size, Style, Window, point, px,
 };
+use std::sync::OnceLock;
+
 use objc2::rc::Retained;
-use objc2::runtime::NSObject;
+use objc2::runtime::{AnyClass, NSObject};
 use objc2::{MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSColor, NSGlassEffectContainerView, NSGlassEffectView, NSGlassEffectViewStyle, NSResponder,
-    NSView,
+    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect};
 
 #[cfg(feature = "private-api")]
 use super::glass_private::{GlassInteractionState, GlassSubvariant, GlassVariant, Private};
+use super::material::{Backdrop, apply_corner_radius};
 use crate::bridge::appkit::{Container, rects_equal, to_rect};
 use crate::bridge::host::{Layer, NativeHost, Slot, element_key, full_size, hosted_element};
 use crate::system::color::to_nscolor;
@@ -46,6 +50,19 @@ struct OpenContainer {
 
 thread_local! {
     static OPEN: RefCell<Vec<OpenContainer>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Whether this Mac has Liquid Glass: `NSGlassEffectView` and
+/// `NSGlassEffectContainerView` came with macOS 26, and objc2 panics making a view of a
+/// class the runtime can't find, as it does registering a subclass of one. Without
+/// them, [`glass`] draws an `NSVisualEffectView` and [`glass_container`] paints its
+/// members as they are, so an app that runs on macOS 15 draws the material macOS 15 has.
+pub fn glass_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        AnyClass::get(c"NSGlassEffectView").is_some()
+            && AnyClass::get(c"NSGlassEffectContainerView").is_some()
+    })
 }
 
 pub fn glass(id: impl Into<ElementId>) -> Glass {
@@ -118,6 +135,10 @@ impl Glass {
         });
         let layer = container.as_ref().map_or(self.layer, |&(_, layer)| layer);
         let parent = container.as_ref().map(|(content, _)| &**content);
+        if !glass_available() {
+            self.paint_material(&slot, layer, parent);
+            return;
+        }
         // A glass whose `passes_presses` changes is rebuilt, since the host keeps a slot's
         // view only while its type stays.
         let view: Retained<NSGlassEffectView> = if self.passes_presses {
@@ -155,6 +176,47 @@ impl Glass {
         if view.tintColor().as_deref() != tint.as_deref() {
             view.setTintColor(tint.as_deref());
         }
+    }
+
+    /// The glass on a Mac without Liquid Glass ([`glass_available`]): the material macOS
+    /// draws popovers with, regular or clear, frosting GPUI's content or the desktop as
+    /// the glass would, with its corners and whether it takes a press. A tint and the
+    /// private-API settings have no counterpart on a material and are left out.
+    fn paint_material(&self, slot: &Slot, layer: Layer, parent: Option<&NSView>) {
+        let view: Retained<NSVisualEffectView> = if self.passes_presses {
+            Retained::into_super(slot.host.place_in(
+                slot.key,
+                layer,
+                parent,
+                slot.bounds,
+                slot.mask,
+                |mtm, _| Backdrop::new(mtm),
+            ))
+        } else {
+            slot.host
+                .place_in(slot.key, layer, parent, slot.bounds, slot.mask, |mtm, _| {
+                    NSVisualEffectView::new(mtm)
+                })
+        };
+        let material = if self.clear {
+            NSVisualEffectMaterial::FullScreenUI
+        } else {
+            NSVisualEffectMaterial::Popover
+        };
+        if view.material() != material {
+            view.setMaterial(material);
+        }
+        let blending = match layer {
+            Layer::Above => NSVisualEffectBlendingMode::WithinWindow,
+            Layer::Below => NSVisualEffectBlendingMode::BehindWindow,
+        };
+        if view.blendingMode() != blending {
+            view.setBlendingMode(blending);
+        }
+        if view.state() != NSVisualEffectState::Active {
+            view.setState(NSVisualEffectState::Active);
+        }
+        apply_corner_radius(&view, self.corner_radius.map_or(0., Pixels::to_f64));
     }
 }
 
@@ -351,6 +413,14 @@ impl Element for GlassContainer {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // Without Liquid Glass there is nothing to merge the members' glass, so each draws
+        // its own material where it is.
+        if !glass_available() {
+            for child in &mut self.children {
+                child.paint(window, cx);
+            }
+            return;
+        }
         let key = element_key(id);
         let host = NativeHost::get(window, cx);
         let viewport = Bounds {
@@ -392,5 +462,18 @@ impl Element for GlassContainer {
             child.paint(window, cx);
         }
         OPEN.with(|open| open.borrow_mut().truncate(depth));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2_foundation::NSProcessInfo;
+
+    use super::glass_available;
+
+    #[test]
+    fn liquid_glass_is_there_from_macos_26_on() {
+        let version = NSProcessInfo::processInfo().operatingSystemVersion();
+        assert_eq!(glass_available(), version.majorVersion >= 26);
     }
 }
