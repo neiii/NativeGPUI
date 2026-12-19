@@ -48,6 +48,10 @@ thread_local! {
     static OPEN: RefCell<Vec<OpenContainer>> = const { RefCell::new(Vec::new()) };
 }
 
+/// How far past its frame the glass's shadow reaches in a key window: on macOS 26.6.2, round a
+/// 180 by 36 capsule, about 30 points to the sides and above and 40 below.
+const SHADOW_ROOM: Pixels = px(40.);
+
 pub fn glass(id: impl Into<ElementId>) -> Glass {
     Glass {
         id: id.into(),
@@ -108,11 +112,15 @@ impl Glass {
         });
         let layer = container.as_ref().map_or(self.layer, |&(_, layer)| layer);
         let parent = container.as_ref().map(|(content, _)| &**content);
-        let view = slot
-            .host
-            .place_in(slot.key, layer, parent, slot.bounds, slot.mask, |mtm, _| {
-                NSGlassEffectView::new(mtm)
-            });
+        let view = slot.host.place_with_room_in(
+            slot.key,
+            layer,
+            parent,
+            slot.bounds,
+            SHADOW_ROOM,
+            slot.mask,
+            |mtm, _| NSGlassEffectView::new(mtm),
+        );
 
         #[cfg(not(feature = "private-api"))]
         {

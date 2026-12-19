@@ -282,6 +282,7 @@ pub fn present_popover(
             Layer::Above,
             None,
             bounds,
+            Pixels::ZERO,
             mask,
             new_tracker,
         )
