@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use std::panic::Location;
 
 use gpui::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
-    LayoutId, ParentElement, Pixels, Refineable, Style, StyleRefinement, Styled, Window, px,
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId,
+    ParentElement, Pixels, Refineable, Style, StyleRefinement, Styled, Window, px,
 };
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
@@ -427,7 +427,7 @@ define_class!(
     #[unsafe(super(NSVisualEffectView, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NGBackdrop"]
-    struct Backdrop;
+    pub(super) struct Backdrop;
 
     impl Backdrop {
         #[unsafe(method(hitTest:))]
@@ -438,12 +438,12 @@ define_class!(
 );
 
 impl Backdrop {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+    pub(super) fn new(mtm: MainThreadMarker) -> Retained<Self> {
         unsafe { msg_send![Self::alloc(mtm), init] }
     }
 }
 
-fn apply_corner_radius(view: &NSVisualEffectView, radius: f64) {
+pub(super) fn apply_corner_radius(view: &NSVisualEffectView, radius: f64) {
     let applied = view
         .maskImage()
         .map_or(0., |mask| (mask.size().width - 1.) / 2.);

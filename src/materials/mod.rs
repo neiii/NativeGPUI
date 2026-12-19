@@ -12,7 +12,7 @@ mod scroll_edge;
 pub use custom_glass::{
     CustomGlass, GlassRecipe, INERT_INPUTS, custom_glass, custom_glass_available,
 };
-pub use glass::{Glass, GlassContainer, glass, glass_container};
+pub use glass::{Glass, GlassContainer, glass, glass_available, glass_container};
 #[cfg(feature = "private-api")]
 pub use glass_private::{GlassInteractionState, GlassSubvariant, GlassVariant};
 pub use material::{Blending, Material, NativeMaterial, RawMaterial, material};

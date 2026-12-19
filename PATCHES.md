@@ -87,6 +87,17 @@ below, and nothing else. FAIM pins it by `rev`.
    change a click makes and lands one a key makes (neiii/faim-http#705), and a click in
    the menu bar never reaches the window, so gpui's last input there can't tell them
    apart (neiii/faim-http#847). With no `run` set, a row dispatches as before.
+14. **Glass on a Mac without Liquid Glass.** `NSGlassEffectView` and
+   `NSGlassEffectContainerView` came with macOS 26, and objc2 panics making a view of a
+   class the runtime can't find, so `glass` killed any app on macOS 15 the moment it
+   drew one (neiii/faim-http#1811: every FAIM toast). `glass_available()` says whether
+   both classes are there. Where they aren't, `glass` draws an `NSVisualEffectView` in
+   their place, with the popover material (full-screen UI's when `clear`), blending
+   within the window when it frosts GPUI and behind it when it frosts the desktop, its
+   corners, and `NGBackdrop`'s `hitTest:` when it `passes_presses`; a tint and the
+   private-API settings have no counterpart there and are left out. `glass_container`
+   places no container view, and its members take its layer as they would inside one:
+   a member of a container that frosts the desktop sits under GPUI, as on macOS 26.
 
 ## Moves
 
@@ -106,6 +117,14 @@ macOS 27 VM: the `menu_bar` probe (its `fire` rows stay BLOCKED unbundled), the
 click and key equivalent live in its macOS VM. Two `cargo test --lib`
 tests, `the_folder_icon_is_blue` and `the_installer_package_icon_is_orange`, fail on
 macOS 27 before these changes too.
+
+Change 14 is checked by the `glass_fallback` probe, run by hand in a macOS 15.6.1 VM (an
+`NSVisualEffectView` per glass, an `NGBackdrop` for the passing one, no container) and
+a macOS 26.6.2 one (the stock glass classes): there the plain glass and a member frosting
+GPUI take a press, and the passing glass and a member frosting the desktop let it through
+to GPUI. On 15 it fails when the container's layer isn't handed to its members.
+`glass_hit` still passes on 26. `cargo test --lib`'s
+`liquid_glass_is_there_from_macos_26_on` passes on macOS 15.6.1, 26.6.2 and 27.
 
 On gpui-fast 0.1.19 (macOS 27, Apple silicon, nightly-2026-11-09): `cargo build --locked --examples` builds every example and probe, with and without `private-api`, and `cargo test --lib` passes but for the same two icon tests.
 

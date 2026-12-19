@@ -70,6 +70,10 @@ name = "decoration_hit"
 path = "probes/decoration_hit.rs"
 
 [[example]]
+name = "glass_fallback"
+path = "probes/glass_fallback.rs"
+
+[[example]]
 name = "glass_hit"
 path = "probes/glass_hit.rs"
 
