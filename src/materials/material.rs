@@ -451,7 +451,7 @@ impl Backdrop {
     }
 }
 
-fn apply_corner_radius(view: &NSVisualEffectView, radius: f64) {
+pub(super) fn apply_corner_radius(view: &NSVisualEffectView, radius: f64) {
     let applied = view
         .maskImage()
         .map_or(0., |mask| (mask.size().width - 1.) / 2.);

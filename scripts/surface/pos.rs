@@ -24,8 +24,8 @@ use native_gpui::{
 };
 
 use native_gpui::{
-    Blending, Material, RawMaterial, ScrollEdgeEffect, glass, glass_container, material,
-    scroll_edge_effect,
+    Blending, Material, RawMaterial, ScrollEdgeEffect, glass, glass_available, glass_container,
+    material, scroll_edge_effect,
 };
 
 use native_gpui::sidebar::SidebarRowSize;

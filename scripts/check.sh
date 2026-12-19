@@ -38,6 +38,7 @@ step 'unit tests'                   cargo test --release --lib
 step 'engine tests'                 cargo test --release -p finder-fs -p fsearch -p founder-cli -p finder-sftp
 step 'z-order holds paint order'    cargo run --release --example z_order
 step 'glass container declines'     cargo run --release --example glass_hit
+step 'glass draws without Liquid Glass' cargo run --release --example glass_fallback
 step 'decorations decline'          cargo run --release --example decoration_hit
 step 'tabular figures apply'        cargo run --release --example tabular_figures
 step 'frame cadence holds'          ./scripts/perf.sh

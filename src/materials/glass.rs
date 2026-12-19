@@ -2,22 +2,25 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::panic::Location;
 use std::ptr;
+use std::sync::OnceLock;
 
 use gpui::{
     AnyElement, App, Bounds, Display, Element, ElementId, GlobalElementId, Hsla,
     InspectorElementId, IntoElement, LayoutId, Pixels, Rgba, Size, Style, Window, point, px,
 };
 use objc2::rc::Retained;
-use objc2::runtime::NSObject;
+use objc2::runtime::{AnyClass, NSObject};
 use objc2::{MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSColor, NSGlassEffectContainerView, NSGlassEffectView, NSGlassEffectViewStyle, NSResponder,
-    NSView,
+    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect};
 
 #[cfg(feature = "private-api")]
 use super::glass_private::{GlassInteractionState, GlassSubvariant, GlassVariant, Private};
+use super::material::apply_corner_radius;
 use crate::bridge::appkit::{Container, rects_equal, to_rect};
 use crate::bridge::host::{Layer, NativeHost, Slot, element_key, full_size, hosted_element};
 use crate::system::color::to_nscolor;
@@ -40,12 +43,23 @@ fn tint_color(color: Hsla) -> Retained<NSColor> {
 }
 
 struct OpenContainer {
-    content: Retained<NSView>,
+    content: Option<Retained<NSView>>,
     layer: Layer,
 }
 
 thread_local! {
     static OPEN: RefCell<Vec<OpenContainer>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Whether `NSGlassEffectView` and `NSGlassEffectContainerView` exist: they came with macOS 26.
+/// Without them [`glass`] draws an `NSVisualEffectView` and [`glass_container`] places no view,
+/// since objc2 panics making a view of a class the runtime can't find.
+pub fn glass_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        AnyClass::get(c"NSGlassEffectView").is_some()
+            && AnyClass::get(c"NSGlassEffectContainerView").is_some()
+    })
 }
 
 pub fn glass(id: impl Into<ElementId>) -> Glass {
@@ -107,7 +121,13 @@ impl Glass {
                 .map(|open| (open.content.clone(), open.layer))
         });
         let layer = container.as_ref().map_or(self.layer, |&(_, layer)| layer);
-        let parent = container.as_ref().map(|(content, _)| &**content);
+        let parent = container
+            .as_ref()
+            .and_then(|(content, _)| content.as_deref());
+        if !glass_available() {
+            self.paint_material(&slot, layer, parent);
+            return;
+        }
         let view = slot
             .host
             .place_in(slot.key, layer, parent, slot.bounds, slot.mask, |mtm, _| {
@@ -133,6 +153,34 @@ impl Glass {
         if view.tintColor().as_deref() != tint.as_deref() {
             view.setTintColor(tint.as_deref());
         }
+    }
+
+    // A tint and the private-API settings have no counterpart on a material.
+    fn paint_material(&self, slot: &Slot, layer: Layer, parent: Option<&NSView>) {
+        let view = slot
+            .host
+            .place_in(slot.key, layer, parent, slot.bounds, slot.mask, |mtm, _| {
+                NSVisualEffectView::new(mtm)
+            });
+        let material = if self.clear {
+            NSVisualEffectMaterial::FullScreenUI
+        } else {
+            NSVisualEffectMaterial::Popover
+        };
+        if view.material() != material {
+            view.setMaterial(material);
+        }
+        let blending = match layer {
+            Layer::Above => NSVisualEffectBlendingMode::WithinWindow,
+            Layer::Below => NSVisualEffectBlendingMode::BehindWindow,
+        };
+        if view.blendingMode() != blending {
+            view.setBlendingMode(blending);
+        }
+        if view.state() != NSVisualEffectState::Active {
+            view.setState(NSVisualEffectState::Active);
+        }
+        apply_corner_radius(&view, self.corner_radius.map_or(0., Pixels::to_f64));
     }
 }
 
@@ -307,6 +355,11 @@ impl Element for GlassContainer {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // Nothing merges the members' glass, so each draws its own, on the container's layer.
+        if !glass_available() {
+            self.paint_members(None, window, cx);
+            return;
+        }
         let key = element_key(id);
         let host = NativeHost::get(window, cx);
         let viewport = Bounds {
@@ -333,15 +386,30 @@ impl Element for GlassContainer {
             }
         }
 
+        if content.is_some() {
+            self.paint_members(content, window, cx);
+        } else {
+            for child in &mut self.children {
+                child.paint(window, cx);
+            }
+        }
+    }
+}
+
+impl GlassContainer {
+    fn paint_members(
+        &mut self,
+        content: Option<Retained<NSView>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let depth = OPEN.with(|open| {
             let mut open = open.borrow_mut();
             let depth = open.len();
-            if let Some(content) = content {
-                open.push(OpenContainer {
-                    content,
-                    layer: self.layer,
-                });
-            }
+            open.push(OpenContainer {
+                content,
+                layer: self.layer,
+            });
             depth
         });
         for child in &mut self.children {
@@ -356,5 +424,18 @@ impl IntoElement for GlassContainer {
 
     fn into_element(self) -> Self {
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2_foundation::NSProcessInfo;
+
+    use super::glass_available;
+
+    #[test]
+    fn liquid_glass_is_there_from_macos_26_on() {
+        let version = NSProcessInfo::processInfo().operatingSystemVersion();
+        assert_eq!(glass_available(), version.majorVersion >= 26);
     }
 }
