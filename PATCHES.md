@@ -98,6 +98,17 @@ below, and nothing else. FAIM pins it by `rev`.
    private-API settings have no counterpart there and are left out. `glass_container`
    places no container view, and its members take its layer as they would inside one:
    a member of a container that frosts the desktop sits under GPUI, as on macOS 26.
+15. **Room for Liquid Glass's shadow.** In a key window `NSGlassEffectView` draws a soft
+   shadow that fades out 35 to 40 points past its frame, and the host clips every view it
+   places to its bounds, so the shadow showed as a grey rectangle round the glass
+   (neiii/faim-http#1827: every FAIM toast on macOS 26). `glass` places its view with
+   `NativeHost::place_with_room_in`, which leaves 40 points round the bounds inside the
+   clip, still cut at the content mask; the clip answers `hitTest:` with nothing where
+   no view is, so a press in the room still reaches what's under it. `place_in` is
+   `place_with_room_in` with no room, and `place_between_frames` takes the room too, so
+   a rebase onto a changed `place_between_frames` conflicts in `host.rs` and
+   `surfaces.rs`. The material a Mac without Liquid Glass draws has no shadow and keeps
+   its frame as its clip.
 
 ## Moves
 
@@ -125,6 +136,14 @@ GPUI take a press, and the passing glass and a member frosting the desktop let i
 to GPUI. On 15 it fails when the container's layer isn't handed to its members.
 `glass_hit` still passes on 26. `cargo test --lib`'s
 `liquid_glass_is_there_from_macos_26_on` passes on macOS 15.6.1, 26.6.2 and 27.
+
+Change 15 is checked by `glass_fallback` too: on macOS 26.6.2 the plain glass's clip is
+160 by 100, its 100 by 40 frame with 40 points of room cut at the window's edge, and a
+press in the room reaches GPUI; on 15.6.1 the clip is the frame. Without the change the
+probe fails on 26. `glass_hit` still passes on 26, and `cargo test --lib`'s
+`room_grows_a_clip_past_its_view_but_not_past_the_mask` checks the clip's bounds. The
+shadow itself was compared by eye in a key window on 26.6.2: cut into a rectangle at the
+frame without the change, fading out round the capsule with it.
 
 On gpui-fast 0.1.19 (macOS 27, Apple silicon, nightly-2026-11-09): `cargo build --locked --examples` builds every example and probe, with and without `private-api`, and `cargo test --lib` passes but for the same two icon tests.
 

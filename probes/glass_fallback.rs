@@ -3,8 +3,9 @@
 //! views; without it (macOS 15) a glass is an `NSVisualEffectView` and a container
 //! places no view, where making either glass class would panic. Either way the plain
 //! glass takes a press, the passing one lets it through to GPUI, and a member of a
-//! container that frosts the desktop sits under GPUI with it, taking none. Exits 0 pass,
-//! 1 fail.
+//! container that frosts the desktop sits under GPUI with it, taking none. Liquid Glass's
+//! clip leaves room for its shadow, which a press there passes through to GPUI. Exits 0
+//! pass, 1 fail.
 
 #[path = "support/hit_probe.rs"]
 mod hit_probe;
@@ -18,6 +19,7 @@ use hit_probe::{
 use native_gpui::{glass, glass_available, glass_container, native_root};
 use objc2::rc::Retained;
 use objc2_app_kit::NSView;
+use objc2_foundation::NSPoint;
 
 /// Where each glass sits: the plain and passing glasses on the first row, a member of a
 /// container frosting GPUI on the second, one of a container frosting the desktop on
@@ -124,6 +126,24 @@ fn report(window: &Window) {
         fail("the plain glass covers the passing glass's point; move one of them");
         return;
     }
+    // Liquid Glass's clip leaves its shadow 40 points of room, cut at the window: the plain
+    // glass spans 20 to 120 across and 20 to 60 down a 260-point window, so its clip spans
+    // 0 to 160 and 0 to 100. A material has no shadow, and its clip is its frame.
+    let Some(clip) = (unsafe { plain.superview() }) else {
+        fail("the plain glass has no clip view");
+        return;
+    };
+    let want = if available { (160., 100.) } else { (100., 40.) };
+    let got = clip.frame().size;
+    println!("plain glass's clip: {} x {}", got.width, got.height);
+    if (got.width - want.0).abs() > 0.5 || (got.height - want.1).abs() > 0.5 {
+        fail(&format!(
+            "the plain glass's clip is {} x {}, not {} x {}",
+            got.width, got.height, want.0, want.1
+        ));
+    }
+    // Between the plain glass and the passing one, inside the plain glass's room.
+    let room_at = NSPoint::new(centre_in(plain, &content).x + 60., passing_at.y);
     println!(
         "plain: {}, passing: {}, members: {} and {}, container: {}",
         class_of(plain),
@@ -145,6 +165,7 @@ fn report(window: &Window) {
                 false,
             ),
             ("over the passing glass", passing_at, &gpui, true),
+            ("in the plain glass's shadow room", room_at, &gpui, true),
             (
                 "over the member frosting GPUI",
                 centre_in(member, &content),
