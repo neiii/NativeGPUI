@@ -54,8 +54,9 @@ thread_local! {
 }
 
 /// How far past its frame Liquid Glass's shadow reaches, which it draws in a key window:
-/// measured on macOS 26.6.2, it fades out 35 to 40 points from the glass. The host clips
-/// each view to its frame, which cut the shadow into a grey rectangle round the glass.
+/// measured on macOS 26.6.2 round a 180 by 36 capsule, about 30 points to the sides and
+/// above, and 40 below, where the shadow falls. Clipped at the frame, it showed as a grey
+/// rectangle round the glass.
 const SHADOW_ROOM: Pixels = px(40.);
 
 /// Whether this Mac has Liquid Glass: `NSGlassEffectView` and
