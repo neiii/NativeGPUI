@@ -53,6 +53,12 @@ thread_local! {
     static OPEN: RefCell<Vec<OpenContainer>> = const { RefCell::new(Vec::new()) };
 }
 
+/// How far past its frame Liquid Glass's shadow reaches, which it draws in a key window:
+/// measured on macOS 26.6.2 round a 180 by 36 capsule, about 30 points to the sides and
+/// above, and 40 below, where the shadow falls. Clipped at the frame, it showed as a grey
+/// rectangle round the glass.
+const SHADOW_ROOM: Pixels = px(40.);
+
 /// Whether this Mac has Liquid Glass: `NSGlassEffectView` and
 /// `NSGlassEffectContainerView` came with macOS 26, and objc2 panics making a view of a
 /// class the runtime can't find, as it does registering a subclass of one. Without
@@ -145,19 +151,25 @@ impl Glass {
         // A glass whose `passes_presses` changes is rebuilt, since the host keeps a slot's
         // view only while its type stays.
         let view: Retained<NSGlassEffectView> = if self.passes_presses {
-            Retained::into_super(slot.host.place_in(
+            Retained::into_super(slot.host.place_with_room_in(
                 slot.key,
                 layer,
                 parent,
                 slot.bounds,
+                SHADOW_ROOM,
                 slot.mask,
                 |mtm, _| PassingGlass::new(mtm),
             ))
         } else {
-            slot.host
-                .place_in(slot.key, layer, parent, slot.bounds, slot.mask, |mtm, _| {
-                    NSGlassEffectView::new(mtm)
-                })
+            slot.host.place_with_room_in(
+                slot.key,
+                layer,
+                parent,
+                slot.bounds,
+                SHADOW_ROOM,
+                slot.mask,
+                |mtm, _| NSGlassEffectView::new(mtm),
+            )
         };
 
         #[cfg(not(feature = "private-api"))]

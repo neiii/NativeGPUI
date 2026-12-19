@@ -435,22 +435,41 @@ impl NativeHost {
         mask: Bounds<Pixels>,
         new: impl FnOnce(MainThreadMarker, &Target) -> Retained<V>,
     ) -> Retained<V> {
-        let view = self.place_between_frames(key, layer, parent, bounds, mask, new);
+        self.place_with_room_in(key, layer, parent, bounds, Pixels::ZERO, mask, new)
+    }
+
+    /// [`NativeHost::place_in`] with `room` around `bounds` left inside the view's clip, for
+    /// a view that draws past its frame, as Liquid Glass draws its shadow. The clip is still
+    /// cut at `mask`.
+    #[expect(clippy::too_many_arguments, reason = "place_in's, plus the room")]
+    pub(crate) fn place_with_room_in<V: Message + AsRef<NSView> + 'static>(
+        &self,
+        key: u64,
+        layer: Layer,
+        parent: Option<&NSView>,
+        bounds: Bounds<Pixels>,
+        room: Pixels,
+        mask: Bounds<Pixels>,
+        new: impl FnOnce(MainThreadMarker, &Target) -> Retained<V>,
+    ) -> Retained<V> {
+        let view = self.place_between_frames(key, layer, parent, bounds, room, mask, new);
         self.0.borrow_mut().order.push(key);
         view
     }
 
+    #[expect(clippy::too_many_arguments, reason = "place_in's, plus the room")]
     pub(crate) fn place_between_frames<V: Message + AsRef<NSView> + 'static>(
         &self,
         key: u64,
         layer: Layer,
         parent: Option<&NSView>,
         bounds: Bounds<Pixels>,
+        room: Pixels,
         mask: Bounds<Pixels>,
         new: impl FnOnce(MainThreadMarker, &Target) -> Retained<V>,
     ) -> Retained<V> {
         let state = &mut *self.0.borrow_mut();
-        let visible = bounds.intersect(&mask);
+        let visible = clip_bounds(bounds, room, mask);
         let clip_frame = to_rect(visible);
         let view_frame = to_rect(bounds - visible.origin);
         let hidden = visible.is_empty();
@@ -788,6 +807,12 @@ macro_rules! hosted_element {
 }
 pub(crate) use hosted_element;
 
+/// The part of the window a view's clip covers: its bounds and `room` around them, cut at
+/// `mask`.
+fn clip_bounds(bounds: Bounds<Pixels>, room: Pixels, mask: Bounds<Pixels>) -> Bounds<Pixels> {
+    bounds.dilate(room).intersect(&mask)
+}
+
 pub(crate) fn full_size() -> gpui::Style {
     gpui::Style {
         size: gpui::Size::full(),
@@ -800,7 +825,7 @@ mod tests {
     use gpui::{Bounds, point, px, size};
     use objc2_app_kit::NSWindowOrderingMode;
 
-    use super::anchor;
+    use super::{anchor, clip_bounds};
 
     #[test]
     fn a_mask_clear_of_the_bounds_leaves_an_empty_rect_not_a_negative_one() {
@@ -814,6 +839,23 @@ mod tests {
             assert!(visible.is_empty());
             assert!(visible.size.width >= px(0.) && visible.size.height >= px(0.));
         }
+    }
+
+    #[test]
+    fn room_grows_a_clip_past_its_view_but_not_past_the_mask() {
+        let view = Bounds::new(point(px(100.), px(100.)), size(px(60.), px(20.)));
+        let window = Bounds::new(point(px(0.), px(0.)), size(px(400.), px(400.)));
+        assert_eq!(
+            clip_bounds(view, px(40.), window),
+            Bounds::new(point(px(60.), px(60.)), size(px(140.), px(100.)))
+        );
+        // A pane ending 10 points under the view cuts the room there.
+        let pane = Bounds::new(point(px(0.), px(0.)), size(px(400.), px(130.)));
+        assert_eq!(
+            clip_bounds(view, px(40.), pane),
+            Bounds::new(point(px(60.), px(60.)), size(px(140.), px(70.)))
+        );
+        assert_eq!(clip_bounds(view, px(0.), window), view);
     }
 
     #[test]
