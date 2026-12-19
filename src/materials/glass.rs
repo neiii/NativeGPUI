@@ -2,13 +2,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::panic::Location;
 use std::ptr;
+use std::sync::OnceLock;
 
 use gpui::{
     AnyElement, App, Bounds, Display, Element, ElementId, GlobalElementId, Hsla,
     InspectorElementId, IntoElement, LayoutId, Pixels, Rgba, Size, Style, Window, point, px,
 };
-use std::sync::OnceLock;
-
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, NSObject};
 use objc2::{MainThreadOnly, define_class, msg_send};
@@ -43,8 +42,10 @@ fn tint_color(color: Hsla) -> Retained<NSColor> {
     })
 }
 
+/// A `glass_container` its members paint inside: the view they go in, and the layer
+/// they take from it. Without Liquid Glass there is no view, only the layer.
 struct OpenContainer {
-    content: Retained<NSView>,
+    content: Option<Retained<NSView>>,
     layer: Layer,
 }
 
@@ -134,7 +135,9 @@ impl Glass {
                 .map(|open| (open.content.clone(), open.layer))
         });
         let layer = container.as_ref().map_or(self.layer, |&(_, layer)| layer);
-        let parent = container.as_ref().map(|(content, _)| &**content);
+        let parent = container
+            .as_ref()
+            .and_then(|(content, _)| content.as_deref());
         if !glass_available() {
             self.paint_material(&slot, layer, parent);
             return;
@@ -414,11 +417,9 @@ impl Element for GlassContainer {
         cx: &mut App,
     ) {
         // Without Liquid Glass there is nothing to merge the members' glass, so each draws
-        // its own material where it is.
+        // its own material where it is, on the container's layer as it would in the view.
         if !glass_available() {
-            for child in &mut self.children {
-                child.paint(window, cx);
-            }
+            self.paint_members(None, window, cx);
             return;
         }
         let key = element_key(id);
@@ -447,15 +448,32 @@ impl Element for GlassContainer {
             }
         }
 
+        if content.is_some() {
+            self.paint_members(content, window, cx);
+        } else {
+            for child in &mut self.children {
+                child.paint(window, cx);
+            }
+        }
+    }
+}
+
+impl GlassContainer {
+    /// Paints the members with this container open, so each glass among them takes its
+    /// layer and goes in `content` when there is one.
+    fn paint_members(
+        &mut self,
+        content: Option<Retained<NSView>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let depth = OPEN.with(|open| {
             let mut open = open.borrow_mut();
             let depth = open.len();
-            if let Some(content) = content {
-                open.push(OpenContainer {
-                    content,
-                    layer: self.layer,
-                });
-            }
+            open.push(OpenContainer {
+                content,
+                layer: self.layer,
+            });
             depth
         });
         for child in &mut self.children {

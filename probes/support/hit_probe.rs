@@ -41,7 +41,7 @@ pub fn class_of(view: &NSView) -> Cow<'static, str> {
 }
 
 /// By ancestry, not name: AppKit's private hosting view carries the container's name in its own.
-fn is_kind(view: &NSView, name: &str) -> bool {
+pub fn is_kind(view: &NSView, name: &str) -> bool {
     let obj: &AnyObject = view.as_ref();
     std::iter::successors(Some(obj.class()), |class| class.superclass())
         .any(|class| class.name().to_string_lossy() == name)

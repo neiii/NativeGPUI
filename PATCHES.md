@@ -96,7 +96,8 @@ below, and nothing else. FAIM pins it by `rev`.
    within the window when it frosts GPUI and behind it when it frosts the desktop, its
    corners, and `NGBackdrop`'s `hitTest:` when it `passes_presses`; a tint and the
    private-API settings have no counterpart there and are left out. `glass_container`
-   paints its members with no container view.
+   places no container view, and its members take its layer as they would inside one:
+   a member of a container that frosts the desktop sits under GPUI, as on macOS 26.
 
 ## Moves
 
@@ -117,10 +118,13 @@ click and key equivalent live in its macOS VM. Two `cargo test --lib`
 tests, `the_folder_icon_is_blue` and `the_installer_package_icon_is_orange`, fail on
 macOS 27 before these changes too.
 
-Change 14 is checked by the `glass_fallback` probe, which passes in a macOS 15.6.1 VM
-(an `NSVisualEffectView`, an `NGBackdrop`, no container) and a macOS 26.6.2 one (the stock
-glass classes), and by `cargo test --lib`'s `liquid_glass_is_there_from_macos_26_on`;
-`glass_hit` still passes on 26.
+Change 14 is checked by the `glass_fallback` probe, run by hand in a macOS 15.6.1 VM (an
+`NSVisualEffectView` per glass, an `NGBackdrop` for the passing one, no container) and
+a macOS 26.6.2 one (the stock glass classes): there the plain glass and a member frosting
+GPUI take a press, and the passing glass and a member frosting the desktop let it through
+to GPUI. On 15 it fails when the container's layer isn't handed to its members.
+`glass_hit` still passes on 26. `cargo test --lib`'s
+`liquid_glass_is_there_from_macos_26_on` passes on macOS 15.6.1, 26.6.2 and 27.
 
 On gpui-fast 0.1.19 (macOS 27, Apple silicon, nightly-2026-11-09): `cargo build --locked --examples` builds every example and probe, with and without `private-api`, and `cargo test --lib` passes but for the same two icon tests.
 
