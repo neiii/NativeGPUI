@@ -138,7 +138,7 @@ fn main() {
     let sabotage = std::env::var("NGD_SABOTAGE").unwrap_or_default();
     gpui_platform::application().run(move |cx: &mut App| {
         tokens::init(cx);
-        cx.open_window(
+        let opened = cx.open_window(
             gpui::WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(60.), px(60.)),
@@ -146,7 +146,7 @@ fn main() {
                 })),
                 ..window_options()
             },
-            |_, cx| {
+            move |_, cx| {
                 cx.new(|_| Probe {
                     armed: sabotage != "nohandler",
                     clears: sabotage != "noclear",
@@ -154,8 +154,11 @@ fn main() {
                     started,
                 })
             },
-        )
-        .unwrap();
+        );
+        cx.spawn(async move |_| {
+            opened.await.unwrap();
+        })
+        .detach();
         cx.activate(true);
     });
 }

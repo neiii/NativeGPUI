@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use block2::StackBlock;
 use gpui::{
-    App, AsyncApp, Font, FontFeatures, FontStyle, FontWeight, Global, Hsla, Img, Pixels,
-    RenderImage, Rgba, Size, Styled, img, px, size,
+    App, AsyncApp, Font, FontFeatureTag, FontFeatures, FontStyle, FontWeight, Global, Hsla, Img,
+    Pixels, RenderImage, Rgba, Size, Styled, img, px, size,
 };
 use image::{Frame, RgbaImage};
 use objc2::rc::Retained;
@@ -524,9 +524,12 @@ fn font_named(family: &str, weight: FontWeight) -> Font {
     }
 }
 
+/// Figures all as wide as each other.
+const TABULAR_FIGURES: FontFeatureTag = FontFeatureTag::expect_valid(*b"tnum");
+
 pub fn system_font_tabular(weight: FontWeight) -> Font {
     Font {
-        features: FontFeatures(Arc::new(vec![("tnum".to_string(), 1)])),
+        features: FontFeatures::new([(TABULAR_FIGURES, 1)]),
         ..system_font(weight)
     }
 }

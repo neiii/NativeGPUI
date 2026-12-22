@@ -216,7 +216,7 @@ fn main() {
     println!("{} materials: {}", catalogue.len(), catalogue.join(", "));
 
     gpui_platform::application().run(|cx: &mut App| {
-        cx.open_window(
+        let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(WIN_X - BACK_INSET), px(WIN_Y - BACK_INSET)),
@@ -228,10 +228,13 @@ fn main() {
                 ..Default::default()
             },
             |_, cx| cx.new(|_| Backdrop),
-        )
-        .unwrap();
+        );
+        cx.spawn(async move |_| {
+            opened.await.unwrap();
+        })
+        .detach();
 
-        cx.open_window(
+        let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(WIN_X), px(WIN_Y)),
@@ -246,8 +249,11 @@ fn main() {
                     emphasized: false,
                 })
             },
-        )
-        .unwrap();
+        );
+        cx.spawn(async move |_| {
+            opened.await.unwrap();
+        })
+        .detach();
 
         cx.activate(true);
     });

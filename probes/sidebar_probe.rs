@@ -1398,7 +1398,7 @@ fn main() {
     );
 
     gpui_platform::application().run(move |cx: &mut App| {
-        cx.open_window(options, |_, cx| {
+        let opened = cx.open_window(options, |_, cx| {
             cx.new(|_| Demo {
                 knobs: Knobs::from_env(),
                 installed: false,
@@ -1450,8 +1450,11 @@ fn main() {
                 backdrop: None,
                 edge: env_flag("NG_EDGE").then(Edge::default),
             })
+        });
+        cx.spawn(async move |_| {
+            opened.await.unwrap();
         })
-        .unwrap();
+        .detach();
         cx.activate(true);
     });
 }

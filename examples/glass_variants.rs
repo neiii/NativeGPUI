@@ -250,7 +250,7 @@ fn main() {
     let quit_at = env("NG_QUIT");
 
     gpui_platform::application().run(move |cx: &mut App| {
-        cx.open_window(
+        let opened = cx.open_window(
             gpui::WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(1000.), px(120.)),
@@ -258,15 +258,18 @@ fn main() {
                 })),
                 ..window_options()
             },
-            |_, cx| {
+            move |_, cx| {
                 cx.new(|_| Catalogue {
                     phase,
                     quit_at,
                     frame: 0,
                 })
             },
-        )
-        .unwrap();
+        );
+        cx.spawn(async move |_| {
+            opened.await.unwrap();
+        })
+        .detach();
         cx.activate(true);
     });
 }

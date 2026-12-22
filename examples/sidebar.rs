@@ -169,7 +169,7 @@ impl Render for Demo {
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         tokens::init(cx);
-        cx.open_window(
+        let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(200.), px(160.)),
@@ -185,8 +185,11 @@ fn main() {
                     quit_at: env::var("NG_QUIT").ok().and_then(|v| v.parse().ok()),
                 })
             },
-        )
-        .unwrap();
+        );
+        cx.spawn(async move |_| {
+            opened.await.unwrap();
+        })
+        .detach();
         cx.activate(true);
     });
 }

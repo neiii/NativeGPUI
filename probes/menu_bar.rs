@@ -700,21 +700,20 @@ fn main() {
             install_menus(cx);
         }
 
-        let handle = cx
-            .open_window(
-                gpui::WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds {
-                        origin: point(px(1400.), px(40.)),
-                        size: size(px(200.), px(120.)),
-                    })),
-                    focus: false,
-                    ..window_options()
-                },
-                |_, cx| cx.new(|_| Probe),
-            )
-            .unwrap();
+        let handle = cx.open_window(
+            gpui::WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: point(px(1400.), px(40.)),
+                    size: size(px(200.), px(120.)),
+                })),
+                focus: false,
+                ..window_options()
+            },
+            |_, cx| cx.new(|_| Probe),
+        );
 
         cx.spawn(async move |cx: &mut AsyncApp| {
+            let handle = handle.await.unwrap();
             settle(cx).await;
             run(&arm, cx, &handle).await;
             println!();

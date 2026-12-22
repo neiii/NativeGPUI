@@ -1297,32 +1297,33 @@ fn main() {
         if std::env::var("KEYS_MENUS").as_deref() != Ok("0") {
             native_gpui::install_menus(cx);
         }
-        let handle = cx
-            .open_window(
-                gpui::WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds {
-                        origin: point(px(180.), px(180.)),
-                        size: size(px(760.), px(420.)),
-                    })),
-                    ..window_options()
-                },
-                |_, cx| {
-                    cx.new(|cx| Keys {
-                        alpha: "abcdef".into(),
-                        beta: String::new(),
-                        toggle: false,
-                        slider: 50.,
-                        default_clicks: 0,
-                        plain_clicks: 0,
-                        submits: 0,
-                        gpui_clicks: 0,
-                        focus: cx.focus_handle(),
-                    })
-                },
-            )
-            .expect("the suite's own window always opens");
+        let handle = cx.open_window(
+            gpui::WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: point(px(180.), px(180.)),
+                    size: size(px(760.), px(420.)),
+                })),
+                ..window_options()
+            },
+            |_, cx| {
+                cx.new(|cx| Keys {
+                    alpha: "abcdef".into(),
+                    beta: String::new(),
+                    toggle: false,
+                    slider: 50.,
+                    default_clicks: 0,
+                    plain_clicks: 0,
+                    submits: 0,
+                    gpui_clicks: 0,
+                    focus: cx.focus_handle(),
+                })
+            },
+        );
         cx.activate(true);
-        cx.spawn(async move |cx: &mut AsyncApp| drive(cx, handle, dir).await)
-            .detach();
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            let handle = handle.await.expect("the suite's own window always opens");
+            drive(cx, handle, dir).await;
+        })
+        .detach();
     });
 }

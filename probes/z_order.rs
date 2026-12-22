@@ -146,28 +146,27 @@ fn report(readings: &[Reading]) {
 
 fn main() -> ExitCode {
     gpui_platform::application().run(|cx: &mut App| {
-        let window = cx
-            .open_window(
-                gpui::WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds {
-                        origin: point(px(0.), px(0.)),
-                        size: size(px(64.), px(48.)),
-                    })),
-                    // gpui starts its display link only once occlusion reports visible.
-                    focus: false,
-                    ..window_options()
-                },
-                |_, cx| {
-                    cx.new(|_| Probe {
-                        phase: 0,
-                        readings: Vec::new(),
-                    })
-                },
-            )
-            .unwrap();
+        let window = cx.open_window(
+            gpui::WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: point(px(0.), px(0.)),
+                    size: size(px(64.), px(48.)),
+                })),
+                // gpui starts its display link only once occlusion reports visible.
+                focus: false,
+                ..window_options()
+            },
+            |_, cx| {
+                cx.new(|_| Probe {
+                    phase: 0,
+                    readings: Vec::new(),
+                })
+            },
+        );
 
         // A `notify` raised during render is swallowed.
         cx.spawn(async move |cx: &mut AsyncApp| {
+            let window = window.await.unwrap();
             for _ in 0..SCRIPT.len() + 4 {
                 cx.background_executor()
                     .timer(Duration::from_millis(20))

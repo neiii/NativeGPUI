@@ -226,7 +226,7 @@ fn main() {
         .unwrap_or(400);
     gpui_platform::application().run(move |cx: &mut App| {
         tokens::init(cx);
-        cx.open_window(
+        let opened = cx.open_window(
             gpui::WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(180.), px(140.)),
@@ -234,7 +234,7 @@ fn main() {
                 })),
                 ..window_options()
             },
-            |_, cx| {
+            move |_, cx| {
                 cx.new(|_| Gallery {
                     started: Instant::now(),
                     scroll: UniformListScrollHandle::new(),
@@ -253,8 +253,11 @@ fn main() {
                     text: String::new(),
                 })
             },
-        )
-        .unwrap();
+        );
+        cx.spawn(async move |_| {
+            opened.await.unwrap();
+        })
+        .detach();
         cx.activate(true);
     });
 }

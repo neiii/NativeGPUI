@@ -6,9 +6,9 @@ below, and nothing else. FAIM pins it by `rev`.
 
 ## Changes
 
-1. **gpui-fast in place of zed's GPUI.** `gpui` is `gpui-fast` 0.1.19, exact, with
+1. **gpui-fast in place of zed's GPUI.** `gpui` is `gpui-fast` 0.1.23, exact, with
    default features off, so it brings no Wayland or X11. The examples'
-   `gpui_platform` is `gpui-fast-platform` 0.1.19 with `font-kit`. An app that depends
+   `gpui_platform` is `gpui-fast-platform` 0.1.23 with `font-kit`. An app that depends
    on native-gpui turns `font-kit` on through its own `gpui_platform`, as FAIM does.
 2. **No vendored `gpui_macos`.** native-gpui's source never names it: the dependency
    only made Cargo build the patched copy in `crates/gpui-macos`. That copy, its seven
@@ -115,6 +115,7 @@ below, and nothing else. FAIM pins it by `rev`.
 ## Moves
 
 - 2026-11-29, gpui-fast 0.1.17 to 0.1.19, for longbridge/gpui-fast#169 to #172 (neiii/faim-http#675). Only the two versions and `Cargo.lock` changed: every change above builds on 0.1.19 as written. 0.1.19 brings upstream native views (zed#67311, zed#67316), a `NativeView` element that hosts an `NSView` in a GPUI window. native-gpui's own hosting does the same job, but none of the changes above is one that `NativeView` replaces: they add menu rows, a label's size, glass that passes presses and menu chords to native-gpui's controls, and gpui-fast's `NativeView` offers none of them.
+- 2026-12-23, gpui-fast 0.1.19 to 0.1.23 (neiii/faim-http#1777). In `src/`, only `system_font_tabular` changed, for `FontFeatures`' typed tags: every change above builds on 0.1.23 as written. `App::open_window` returns a task since 0.1.22 (zed#66285), so each example and probe awaits its window in a task of its own, and fails as loudly as before when it can't open; dropping the task would cancel the window.
 
 ## Checked
 
@@ -148,7 +149,7 @@ shadow itself was compared in a key window on 26.6.2: cut into a rectangle at th
 without the change, fading out round the capsule with it. Round a lone 180 by 36 capsule
 it turns white 40 points below with this room and with 80, so 40 cuts nothing.
 
-On gpui-fast 0.1.19 (macOS 27, Apple silicon, nightly-2026-11-09): `cargo build --locked --examples` builds every example and probe, with and without `private-api`, and `cargo test --lib` passes but for the same two icon tests.
+On gpui-fast 0.1.23, as on 0.1.19 before it (macOS 27, Apple silicon, nightly-2026-11-09): `cargo build --locked --examples` builds every example and probe, with and without `private-api`, and `cargo test --lib` passes but for the same two icon tests.
 
 ## Updating
 

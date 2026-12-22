@@ -131,7 +131,7 @@ impl Render for Buttons {
 
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
-        cx.open_window(
+        let opened = cx.open_window(
             gpui::WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(760.), px(700.)),
@@ -149,8 +149,11 @@ fn main() {
                     presses: 0,
                 })
             },
-        )
-        .unwrap();
+        );
+        cx.spawn(async move |_| {
+            opened.await.unwrap();
+        })
+        .detach();
         cx.activate(true);
     });
 }

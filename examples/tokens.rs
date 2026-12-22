@@ -455,7 +455,7 @@ impl Render for Tokens {
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         tokens::init(cx);
-        cx.open_window(
+        let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(1400.), px(880.)),
@@ -464,8 +464,11 @@ fn main() {
                 ..native_gpui::window_options()
             },
             |_window, cx| cx.new(Tokens::new),
-        )
-        .unwrap();
+        );
+        cx.spawn(async move |_| {
+            opened.await.unwrap();
+        })
+        .detach();
         cx.activate(true);
     });
 }

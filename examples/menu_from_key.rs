@@ -336,28 +336,32 @@ fn main() {
         cx.on_action(|_: &Firefox, _| record("Firefox"));
 
         let chosen = Rc::new(Cell::new(0));
-        let handle = cx
-            .open_window(
-                gpui::WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds {
-                        origin: point(px(120.), px(120.)),
-                        size: size(px(420.), px(200.)),
-                    })),
-                    ..window_options()
-                },
-                |_, cx| {
-                    let chosen = chosen.clone();
+        let handle = cx.open_window(
+            gpui::WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: point(px(120.), px(120.)),
+                    size: size(px(420.), px(200.)),
+                })),
+                ..window_options()
+            },
+            {
+                let chosen = chosen.clone();
+                move |_, cx| {
                     cx.new(|cx| Chooser {
                         chosen,
                         focus: cx.focus_handle(),
                     })
-                },
-            )
-            .expect("the example needs a window");
+                }
+            },
+        );
         cx.activate(true);
-        if env::var("NG_DRIVE").as_deref() == Ok("1") {
-            cx.spawn(async move |cx: &mut AsyncApp| drive(cx, handle, chosen).await)
-                .detach();
-        }
+        let driven = env::var("NG_DRIVE").as_deref() == Ok("1");
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            let handle = handle.await.expect("the example needs a window");
+            if driven {
+                drive(cx, handle, chosen).await;
+            }
+        })
+        .detach();
     });
 }

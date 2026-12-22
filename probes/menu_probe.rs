@@ -523,7 +523,7 @@ fn main() {
 
     if arm == "popup" {
         gpui_platform::application().run(move |cx: &mut App| {
-            cx.open_window(
+            let opened = cx.open_window(
                 gpui::WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds {
                         origin: point(px(180.), px(180.)),
@@ -532,8 +532,11 @@ fn main() {
                     ..window_options()
                 },
                 |_, cx| cx.new(|_| PopupProbe { frames: 0 }),
-            )
-            .expect("window");
+            );
+            cx.spawn(async move |_| {
+                opened.await.expect("window");
+            })
+            .detach();
 
             cx.spawn(async move |cx| {
                 cx.background_executor()
@@ -552,7 +555,7 @@ fn main() {
         return;
     }
     gpui_platform::application().run(move |cx: &mut App| {
-        cx.open_window(
+        let opened = cx.open_window(
             gpui::WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(140.), px(140.)),
@@ -561,8 +564,11 @@ fn main() {
                 ..window_options()
             },
             |_, cx| cx.new(|_| Probe),
-        )
-        .expect("window");
+        );
+        cx.spawn(async move |_| {
+            opened.await.expect("window");
+        })
+        .detach();
         cx.activate(true);
 
         // Menu tracking blocks the main thread, so the deadline cannot be a main-queue timer.

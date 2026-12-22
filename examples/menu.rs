@@ -163,7 +163,7 @@ impl Render for Menus {
 
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
-        cx.open_window(
+        let opened = cx.open_window(
             gpui::WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(1400.), px(120.)),
@@ -179,8 +179,11 @@ fn main() {
                     pointer_region: None,
                 })
             },
-        )
-        .unwrap();
+        );
+        cx.spawn(async move |_| {
+            opened.await.unwrap();
+        })
+        .detach();
         cx.activate(true);
     });
 }

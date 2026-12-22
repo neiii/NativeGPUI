@@ -122,22 +122,21 @@ pub fn hit_rows(
 
 pub fn run<V: Render>(width: f32, height: f32, probe: impl FnOnce() -> V + 'static) -> ExitCode {
     gpui_platform::application().run(move |cx: &mut App| {
-        let window = cx
-            .open_window(
-                gpui::WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds {
-                        origin: point(px(0.), px(0.)),
-                        size: size(px(width), px(height)),
-                    })),
-                    // gpui starts its display link only once occlusion reports visible.
-                    focus: false,
-                    ..window_options()
-                },
-                |_, cx| cx.new(|_| probe()),
-            )
-            .unwrap();
+        let window = cx.open_window(
+            gpui::WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: point(px(0.), px(0.)),
+                    size: size(px(width), px(height)),
+                })),
+                // gpui starts its display link only once occlusion reports visible.
+                focus: false,
+                ..window_options()
+            },
+            |_, cx| cx.new(|_| probe()),
+        );
 
         cx.spawn(async move |cx: &mut AsyncApp| {
+            let window = window.await.unwrap();
             for _ in 0..TRIES {
                 cx.background_executor()
                     .timer(Duration::from_millis(20))

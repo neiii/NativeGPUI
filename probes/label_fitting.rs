@@ -168,20 +168,21 @@ fn check(window: &NSWindow, fits: &[Size<Pixels>]) -> u32 {
 
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
-        let handle = cx
-            .open_window(
-                gpui::WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds {
-                        origin: point(px(40.), px(40.)),
-                        size: size(px(420.), px(260.)),
-                    })),
-                    ..window_options()
-                },
-                |_, cx| cx.new(|_| Probe),
-            )
-            .expect("the probe needs a window to draw its labels in");
+        let handle = cx.open_window(
+            gpui::WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: point(px(40.), px(40.)),
+                    size: size(px(420.), px(260.)),
+                })),
+                ..window_options()
+            },
+            |_, cx| cx.new(|_| Probe),
+        );
 
         cx.spawn(async move |cx: &mut AsyncApp| {
+            let handle = handle
+                .await
+                .expect("the probe needs a window to draw its labels in");
             cx.background_executor()
                 .timer(Duration::from_millis(600))
                 .await;

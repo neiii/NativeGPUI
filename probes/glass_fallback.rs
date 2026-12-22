@@ -55,12 +55,9 @@ impl Render for Probe {
                 )
                 // Each container fills the window, so each gets a box of its own, or
                 // layout would stack the second below the first.
-                .child(
-                    div()
-                        .absolute()
-                        .size_full()
-                        .child(glass_container("over").child(slot(20., ROWS[1]).child(glass("member")))),
-                )
+                .child(div().absolute().size_full().child(
+                    glass_container("over").child(slot(20., ROWS[1]).child(glass("member"))),
+                ))
                 .child(
                     div().absolute().size_full().child(
                         glass_container("under")

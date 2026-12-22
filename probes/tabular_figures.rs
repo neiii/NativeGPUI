@@ -1,13 +1,12 @@
 //! Gate: `system_font_tabular` shapes digits to equal advances. Exits 0 pass, non-zero fail.
 
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use gpui::{
-    App, AsyncApp, Bounds, Context, Font, FontFeatures, FontWeight, Pixels, Render, SharedString,
-    TextRun, Window, WindowBounds, div, point, prelude::*, px, size,
+    App, AsyncApp, Bounds, Context, Font, FontFeatureTag, FontFeatures, FontWeight, Pixels, Render,
+    SharedString, TextRun, Window, WindowBounds, div, point, prelude::*, px, size,
 };
 use native_gpui::tokens::{system_font, system_font_tabular};
 use native_gpui::window_options;
@@ -69,7 +68,7 @@ impl Render for Probe {
                 ..plain.clone()
             };
             let zzzz = Font {
-                features: FontFeatures(Arc::new(vec![("zzzz".to_owned(), 1)])),
+                features: FontFeatures::new([(FontFeatureTag::expect_valid(*b"zzzz"), 1)]),
                 ..plain.clone()
             };
             let tabular = system_font_tabular(FontWeight::NORMAL);
@@ -121,20 +120,21 @@ impl Render for Probe {
 
 fn main() -> ExitCode {
     gpui_platform::application().run(|cx: &mut App| {
-        let window = cx
-            .open_window(
-                gpui::WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds {
-                        origin: point(px(8.), px(8.)),
-                        size: size(px(160.), px(90.)),
-                    })),
-                    ..window_options()
-                },
-                |_, cx| cx.new(|_| Probe { done: false }),
-            )
-            .expect("a window is required: shape_line lives on WindowTextSystem");
+        let window = cx.open_window(
+            gpui::WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: point(px(8.), px(8.)),
+                    size: size(px(160.), px(90.)),
+                })),
+                ..window_options()
+            },
+            |_, cx| cx.new(|_| Probe { done: false }),
+        );
 
         cx.spawn(async move |cx: &mut AsyncApp| {
+            let window = window
+                .await
+                .expect("a window is required: shape_line lives on WindowTextSystem");
             for _ in 0..12 {
                 cx.background_executor()
                     .timer(Duration::from_millis(20))
